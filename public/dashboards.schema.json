@@ -1,0 +1,464 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://authorops.local/dashboards.schema.json",
+  "title": "AuthorOps Dashboards Schema",
+  "type": "object",
+  "required": [
+    "dashboards"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional schema reference for editors/validation."
+    },
+    "dashboards": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "$ref": "#/$defs/Dashboard"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Dashboard": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9._-]+$",
+          "description": "Stable id (slug). Lowercase letters, numbers, dot, underscore, dash."
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "component",
+            "link",
+            "markdown"
+          ]
+        },
+        "componentType": {
+          "type": "string",
+          "enum": [
+            "KanbanBoard",
+            "UpcomingBooksList",
+            "SaltKeysDashboard"
+          ],
+          "description": "Required if kind=component."
+        },
+        "storageKeys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "LocalStorage keys used by this tile."
+        },
+        "props": {
+          "type": "object",
+          "description": "Component props; shape depends on componentType."
+        },
+        "href": {
+          "type": "string",
+          "description": "URL to open if kind=link."
+        },
+        "content": {
+          "type": "string",
+          "description": "Inline markdown if kind=markdown."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "component"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "componentType"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "link"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "href"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "markdown"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "content"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "componentType": {
+                "const": "KanbanBoard"
+              }
+            },
+            "required": [
+              "componentType"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/KanbanProps"
+              }
+            },
+            "required": [
+              "props"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "componentType": {
+                "const": "UpcomingBooksList"
+              }
+            },
+            "required": [
+              "componentType"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/UpcomingBooksProps"
+              }
+            },
+            "required": [
+              "props"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "componentType": {
+                "const": "SaltKeysDashboard"
+              }
+            },
+            "required": [
+              "componentType"
+            ]
+          },
+          "then": {
+            "properties": {
+              "props": {
+                "$ref": "#/$defs/SaltKeysProps"
+              }
+            },
+            "required": [
+              "props"
+            ]
+          }
+        }
+      ]
+    },
+    "KanbanProps": {
+      "type": "object",
+      "required": [
+        "storageKey",
+        "initial"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "storageKey": {
+          "type": "string"
+        },
+        "initial": {
+          "type": "object",
+          "required": [
+            "columns",
+            "tasks"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "title"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9._-]+$"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "wipLimit": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "tasks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "description": "Should match a column.key but not enforced by schema."
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "assignee": {
+                    "type": "string"
+                  },
+                  "points": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "UpcomingBooksProps": {
+      "type": "object",
+      "required": [
+        "storageKey",
+        "initial"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "storageKey": {
+          "type": "string"
+        },
+        "initial": {
+          "type": "object",
+          "required": [
+            "books"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "books": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "title"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "genre": {
+                    "type": "string"
+                  },
+                  "expectedPubDate": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "Idea",
+                      "Planning",
+                      "Drafting",
+                      "Editing",
+                      "Marketing",
+                      "Complete"
+                    ]
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "order": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "SaltKeysProps": {
+      "type": "object",
+      "required": [
+        "storageKey",
+        "initial"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "storageKey": {
+          "type": "string"
+        },
+        "initial": {
+          "type": "object",
+          "required": [
+            "meta",
+            "chapters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "meta": {
+              "type": "object",
+              "required": [
+                "bookTitle"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "bookTitle": {
+                  "type": "string"
+                },
+                "dailyGoal": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "startDate": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "deadline": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
+            "chapters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "num",
+                  "title",
+                  "status",
+                  "targetWords",
+                  "actualWords"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "num": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "idea",
+                      "planning",
+                      "drafting",
+                      "editing",
+                      "proof",
+                      "complete"
+                    ]
+                  },
+                  "targetWords": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "actualWords": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "pos": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "updatedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "$schema": "/dashboards.schema.json",
+  "dashboards": [
+    {
+      "id": "salt-keys-react",
+      "title": "Salt & Keys — Word-Count (React)",
+      "description": "Books 1 & 2 tracker with targets, Δ, %, and epigraphs.",
+      "kind": "component",
+      "componentType": "SaltKeysDashboard",
+      "storageKeys": ["saltkeys-dashboard-v1"],
+      "props": {
+        "storageKey": "saltkeys-dashboard-v1",
+        "books": [
+          {
+            "key": "book1",
+            "title": "Twelve Words",
+            "targetTotal": 78000,
+            "chapters": [
+              { "n":1, "beat":"Smile Bar", "target":6000, "epi":"Smile bright, keep quiet; profit loves gloss more than truth ever will."},
+              { "n":2, "beat":"Moonshot", "target":6300, "epi":"Luck arrives loud; responsibility whispers; greed shouts until everything else fades away."},
+              { "n":3, "beat":"Lease & Lies", "target":6300, "epi":"Paper certificates bend; forged ones snap; reputation breaks teeth faster than drills."},
+              { "n":4, "beat":"Boundaries", "target":6300, "epi":"Private keys, private lines; boundaries protect love from becoming leverage, control, traps."},
+              { "n":5, "beat":"Bad Press", "target":6300, "epi":"Virality forgives nothing; pixels remember cracks long after apologies go stale online."},
+              { "n":6, "beat":"Zarik-o’s Counter", "target":6300, "epi":"A shortcut sold cheap becomes debt priced high with interest and shame."},
+              { "n":7, "beat":"Cold Storage", "target":6300, "epi":"Hoarding calms fear; scarcity worship breeds monsters with tidy spreadsheets and locks."},
+              { "n":8, "beat":"Knives with Handles", "target":6300, "epi":"Jealousy borrows knives; friendship supplies handles; betrayal chooses the moment to cut."},
+              { "n":9, "beat":"Breakage", "target":5800, "epi":"Rage trips faster than guilt; accidents still count as consequences and crimes."},
+              { "n":10, "beat":"Flight", "target":6300, "epi":"Deserts reveal everything; water, lies, and courage evaporate at different speeds entirely."},
+              { "n":11, "beat":"Furnace", "target":5200, "epi":"You can outrun debt, not daylight; both find you eventually out here."},
+              { "n":12, "beat":"Noir Justice", "target":4500, "epi":"Twelve blanks stare back; value locked; justice opens, slow as dawn today."}
+            ]
+          },
+          {
+            "key": "book2",
+            "title": "Bricked",
+            "targetTotal": 72500,
+            "chapters": [
+              { "n":1, "beat":"Bricked Live", "target":6000, "epi":"Stolen numbers, stolen names; identity is a door with greasy fingerprints everywhere."},
+              { "n":2, "beat":"Pattern Match", "target":6000, "epi":"Lunch hour makes holes; thieves schedule crimes like tidy calendar invites, precisely."},
+              { "n":3, "beat":"County Visit", "target":6000, "epi":"Mirrors hide heat; glare forgives nothing; truth sweats through every costume, eventually."},
+              { "n":4, "beat":"Reluctant Partnership", "target":6000, "epi":"Keys open wallets; courage opens mouths; justice opens cages, if dragged loudly."},
+              { "n":5, "beat":"Inside the Store", "target":6000, "epi":"Debt is a leash; shame grips hard; mercy slips like sweat, today."},
+              { "n":6, "beat":"First Snatch", "target":6000, "epi":"Not all signals travel far; some circle deserts forever, accusing their makers."},
+              { "n":7, "beat":"False Win", "target":6000, "epi":"Inside men smile politely; outside bones grind beneath Silicon dreams and tires."},
+              { "n":8, "beat":"Shut Down", "target":6000, "epi":"Phones ring like sirens; guilt picks up; courage lets it ring longer."},
+              { "n":9, "beat":"Decode the Note", "target":6000, "epi":"Patterns repeat; greed copies templates; only conscience improvises a different ending, today."},
+              { "n":10, "beat":"The Sting", "target":6000, "epi":"Heat makes liars; metal remembers everything; glass reflects the face you deserve."},
+              { "n":11, "beat":"Convergence", "target":5500, "epi":"A moving tower steals names; sunlight steals shadows; evidence refuses to burn."},
+              { "n":12, "beat":"Noir Justice", "target":4500, "epi":"Names return slowly; money returns never; justice returns under blinding, ordinary daylight."}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "salt-keys-html",
+      "title": "Salt & Keys — Word-Count (Standalone HTML)",
+      "description": "Opens the local-only HTML dashboard in a new tab.",
+      "kind": "link",
+      "href": "/salt_and_keys_dashboard.html"
+    }
+  ]
+}

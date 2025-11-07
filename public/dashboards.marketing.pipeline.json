@@ -1,0 +1,196 @@
+{
+  "$schema": "/dashboards.schema.json",
+  "dashboards": [
+    {
+      "id": "marketing-pipeline",
+      "title": "Marketing Pipeline — Salt & Keys",
+      "description": "Assets → Outreach → Live → Measure. Local-first Kanban for your book marketing.",
+      "kind": "component",
+      "componentType": "KanbanBoard",
+      "storageKeys": ["marketing-pipeline-v1"],
+      "props": {
+        "storageKey": "marketing-pipeline-v1",
+        "initial": {
+          "columns": [
+            { "key": "backlog", "title": "Backlog" },
+            { "key": "assets", "title": "Asset Prep", "wipLimit": 6 },
+            { "key": "copydesign", "title": "Copy & Design", "wipLimit": 5 },
+            { "key": "queue", "title": "Scheduled / Queue" },
+            { "key": "outreach", "title": "Active Outreach", "wipLimit": 10 },
+            { "key": "waiting", "title": "Waiting / Follow‑up", "wipLimit": 15 },
+            { "key": "live", "title": "Live / Running" },
+            { "key": "measure", "title": "Measure / Optimize", "wipLimit": 5 },
+            { "key": "done", "title": "Done" }
+          ],
+          "tasks": [
+            {
+              "id": "mkt-001",
+              "title": "Press Kit v1 (one‑pager + media bio)",
+              "description": "PDF + web version; include logline, comps, author photo, contact.",
+              "tags": ["asset","press","sk-series","prelaunch"],
+              "priority": "high",
+              "assignee": "ljribar",
+              "columnKey": "assets",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-002",
+              "title": "Sell Sheet (Salt & Keys Book 1)",
+              "description": "Retail terms, metadata, BISACs, pricing; Ingram & KDP ready.",
+              "tags": ["asset","retail","sk1","prelaunch"],
+              "priority": "high",
+              "assignee": "ljribar",
+              "columnKey": "assets",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-003",
+              "title": "Amazon A+ Content (Book 1)",
+              "description": "3 modules: series banner, feature bullets, epigraph vibe tile.",
+              "tags": ["amazon","asset","sk1","prelaunch"],
+              "priority": "med",
+              "assignee": "ljribar",
+              "columnKey": "copydesign",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-004",
+              "title": "ARC distribution (BookFunnel/StoryOrigin)",
+              "description": "Watermarks + expiry; 50 ARC readers; add feedback form link.",
+              "tags": ["arc","readers","prelaunch","sk1"],
+              "priority": "high",
+              "assignee": "ljribar",
+              "columnKey": "queue",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-005",
+              "title": "Email sequence (3‑part) — cover → excerpt → preorder",
+              "description": "MailerLite automation; segment by interest; add UTM tags.",
+              "tags": ["email","automation","prelaunch","sk1"],
+              "priority": "med",
+              "assignee": "ljribar",
+              "columnKey": "copydesign",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-006",
+              "title": "Social: 3‑post cover reveal set",
+              "description": "IG carousel, TikTok short, Facebook banner; link to landing page.",
+              "tags": ["social","assets","sk1","prelaunch"],
+              "priority": "med",
+              "assignee": "ljribar",
+              "columnKey": "queue",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-007",
+              "title": "Podcast outreach — 10 noir/crime shows",
+              "description": "Pitch angle: ‘12‑word epigraphs + modern noir’.",
+              "tags": ["press","podcasts","outreach","sk-series"],
+              "priority": "med",
+              "assignee": "ljribar",
+              "columnKey": "outreach",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-008",
+              "title": "Librarian outreach pilot — 50 contacts",
+              "description": "TitleLift template; focus CA/NV; include reading‑club guide.",
+              "tags": ["libraries","outreach","sk1","prelaunch"],
+              "priority": "high",
+              "assignee": "ljribar",
+              "columnKey": "outreach",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-009",
+              "title": "Goodreads + StoryGraph listings",
+              "description": "Add metadata, series link, author Q&A prompt.",
+              "tags": ["goodreads","metadata","sk-series","prelaunch"],
+              "priority": "low",
+              "assignee": "ljribar",
+              "columnKey": "waiting",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-010",
+              "title": "Landing page + UTM tracking",
+              "description": "wgp.com/salt-keys — preorders, excerpt, media kit, email capture.",
+              "tags": ["web","analytics","utm","sk-series"],
+              "priority": "high",
+              "assignee": "ljribar",
+              "columnKey": "assets",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-011",
+              "title": "Amazon Ads: 3 Sponsored Products test sets",
+              "description": "Exact, phrase, broad; $10/day each; weekly prune.",
+              "tags": ["ads","amazon","experiments","launch"],
+              "priority": "med",
+              "assignee": "ljribar",
+              "columnKey": "live",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-012",
+              "title": "Book club kit + discussion guide",
+              "description": "5 questions + author note; printable PDF + web.",
+              "tags": ["asset","bookclubs","evergreen","sk1"],
+              "priority": "med",
+              "assignee": "ljribar",
+              "columnKey": "copydesign",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-013",
+              "title": "CapCut trailer (0:20)",
+              "description": "Noir tone: salt flats + numbers; endcard with URL.",
+              "tags": ["video","social","assets","sk1"],
+              "priority": "low",
+              "assignee": "ljribar",
+              "columnKey": "copydesign",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-014",
+              "title": "Reviews drive — 30‑day plan",
+              "description": "ARC follow‑ups; remind newsletter; social CTA variant testing.",
+              "tags": ["reviews","postlaunch","sk1"],
+              "priority": "med",
+              "assignee": "ljribar",
+              "columnKey": "measure",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            },
+            {
+              "id": "mkt-015",
+              "title": "Bookstore consignment pitch kit",
+              "description": "Email template + shelf‑talker card; 6 local shops.",
+              "tags": ["retail","outreach","events","sk1"],
+              "priority": "low",
+              "assignee": "ljribar",
+              "columnKey": "backlog",
+              "createdAt": "2025-11-06T00:00:00.000Z",
+              "updatedAt": "2025-11-06T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

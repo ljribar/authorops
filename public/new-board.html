@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>New Board Builder</title>
+<style>
+  body { background:#0b1220; color:#e5e7eb; font:14px/1.4 ui-sans-serif,system-ui; margin:0; }
+  .wrap { max-width: 960px; margin: 2rem auto; padding: 1rem; }
+  .card { border:1px solid #334155; background: rgba(2,6,23,.6); border-radius: 12px; padding: 16px; }
+  textarea { width:100%; height:60vh; background:#0a0f1a; color:#e5e7eb; border:1px solid #334155; border-radius:10px; padding:12px; }
+  button { border:1px solid #475569; background: rgba(2,6,23,.6); color:#e5e7eb; border-radius:10px; padding:10px 14px; cursor:pointer; }
+  button:hover { border-color:#64748b; background:#0b1324; }
+  .row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+</style>
+<div class="wrap">
+  <h1>New Board Builder</h1>
+  <div class="card" style="margin:12px 0;">
+    <div class="row">
+      <button id="load">Load current /dashboards.json</button>
+      <button id="insert-kanban">Insert Kanban Tile</button>
+      <button id="insert-upcoming">Insert Upcoming Books Tile</button>
+      <button id="insert-saltkeys">Insert SaltKeys Tile</button>
+      <button id="download">Download dashboards.json</button>
+    </div>
+  </div>
+  <div class="card">
+    <textarea id="ta" spellcheck="false" placeholder='{"$schema": "/dashboards.schema.json","dashboards": []}'></textarea>
+  </div>
+</div>
+
+<script>
+const ta = document.getElementById('ta');
+
+document.getElementById('load').onclick = async () => {
+  try {
+    const res = await fetch('/dashboards.json', { cache:'no-store' });
+    const text = await res.text();
+    ta.value = text;
+  } catch {
+    alert('Could not load /dashboards.json');
+  }
+};
+
+function insertTile(tile) {
+  try {
+    const obj = JSON.parse(ta.value || '{"$schema":"/dashboards.schema.json","dashboards":[]}');
+    if (!Array.isArray(obj.dashboards)) obj.dashboards = [];
+    obj.dashboards.push(tile);
+    ta.value = JSON.stringify(obj, null, 2);
+  } catch {
+    alert('Fix JSON first!');
+  }
+}
+
+document.getElementById('insert-kanban').onclick = () => {
+  insertTile({
+    id: "kanban-" + Math.random().toString(36).slice(2,7),
+    title: "New Kanban",
+    kind: "component",
+    componentType: "KanbanBoard",
+    storageKeys: ["kanban-generic"],
+    props: {
+      storageKey: "kanban-generic",
+      initial: {
+        columns: [
+          { key: "backlog", title: "Backlog" },
+          { key: "doing", title: "Doing", wipLimit: 4 },
+          { key: "done", title: "Done" }
+        ],
+        tasks: []
+      }
+    }
+  });
+};
+
+document.getElementById('insert-upcoming').onclick = () => {
+  insertTile({
+    id: "upcoming-" + Math.random().toString(36).slice(2,7),
+    title: "Upcoming Books",
+    kind: "component",
+    componentType: "UpcomingBooksList",
+    storageKeys: ["upcoming-books"],
+    props: {
+      storageKey: "upcoming-books",
+      initial: { books: [] }
+    }
+  });
+};
+
+document.getElementById('insert-saltkeys').onclick = () => {
+  insertTile({
+    id: "sk-" + Math.random().toString(36).slice(2,7),
+    title: "Salt & Keys — Chapters",
+    kind: "component",
+    componentType: "SaltKeysDashboard",
+    storageKeys: ["saltkeys-chapters"],
+    props: {
+      storageKey: "saltkeys-chapters",
+      initial: {
+        meta: { bookTitle: "Salt & Keys", dailyGoal: 800 },
+        chapters: []
+      }
+    }
+  });
+};
+
+document.getElementById('download').onclick = () => {
+  const blob = new Blob([ta.value], { type: "application/json" });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'dashboards.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+</script>
