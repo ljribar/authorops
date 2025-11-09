@@ -1,98 +1,128 @@
-"use client";
+"use client"
 
-import React from "react";
-import KanbanBoard from "./KanbanBoard";
-import UpcomingBooksList from "./UpcomingBooksList";
-import SaltKeysDashboard from "./SaltKeysDashboard";
+import dashboards from "@/data/dashboards.json"
+import Link from "next/link"
+import { usePersistentState } from "@/lib/usePersistentState"
+import { BoardHost } from "@/components/BoardHost"
+import GlobalHotkeys from "@/components/global-hotkeys"
+import { UiToolbar } from "@/components/ui-toolbar"
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
 
-const REGISTRY = { KanbanBoard, UpcomingBooksList, SaltKeysDashboard } as const;
+type Tile = {
+  id: string
+  title: string
+  component: "KanbanBoard" | "UpcomingBooksList" | "SaltKeysDashboard" | "Docs"
+  storageKey: string
+}
 
-export type HubItem = {
-  id: string;
-  title: string;
-  description?: string;
-  kind: "component" | "link" | "markdown";
-  componentType?: keyof typeof REGISTRY;
-  props?: Record<string, unknown>;
-  href?: string;
-  content?: string;
-};
+function DocsSimpleTile() {
+  return (
+    <Card className="p-4">
+      <p className="text-sm text-muted-foreground">
+        AuthorOps docs render from <code>/public/docs/index.md</code>.{" "}
+        <Link href="/docs" className="underline">Open docs</Link>.
+      </p>
+    </Card>
+  )
+}
 
-const card =
-  "rounded-xl border border-slate-700 bg-slate-900/40 p-4 shadow-sm";
-const title =
-  "mb-1 text-sm font-semibold text-slate-100";
-const sub =
-  "text-xs text-slate-300";
-
-export default function LocalDashboardHub({ items }: { items?: HubItem[] }) {
-  // loading
-  if (items === undefined) {
-    return (
-      <div className={`${card} text-slate-300`}>Loading dashboards…</div>
-    );
-  }
-  // empty
-  if (items.length === 0) {
-    return (
-      <div className={`${card} text-slate-300`}>
-        No dashboards loaded yet. Check that <code>/public/dashboards.json</code> exists and is valid JSON.
+function NewBoardSimpleTile() {
+  return (
+    <Card className="p-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="font-medium">Create / Edit Dashboards</div>
+          <p className="text-sm text-muted-foreground">
+            Edit <code>dashboards.json</code> visually, then download & replace.
+          </p>
+        </div>
+        <Button asChild variant="secondary">
+          <a href="/new-board.html">Open Editor</a>
+        </Button>
       </div>
-    );
-  }
+    </Card>
+  )
+}
+
+function TipsSimpleTile() {
+  return (
+    <Card className="p-4">
+      <ul className="list-disc pl-5 text-sm text-muted-foreground space-y-1">
+        <li><strong>/</strong> focuses search on the active tile.</li>
+        <li><strong>n</strong> opens the “new” dialog.</li>
+        <li><strong>v</strong> toggles compact/detailed density.</li>
+        <li>Each tile saves to its own <code>storageKey</code> (e.g., <code>ao::…::state</code>).</li>
+        <li>CSV/JSON import/export keep your existing shapes.</li>
+      </ul>
+    </Card>
+  )
+}
+
+export default function LocalDashboardHub() {
+  // Persist which accordion sections are open across sessions
+  const [open, setOpen] = usePersistentState<string[]>("ao::hub::open", [
+    dashboards[0]?.id ?? "",
+  ])
+
+  // Compose the list: your registered dashboards.json tiles plus the simple ones
+  const tiles = dashboards as Tile[]
+  const extras = [
+    { id: "docs-link", title: "Docs", render: () => <DocsSimpleTile /> },
+    { id: "new-board", title: "New Board Editor", render: () => <NewBoardSimpleTile /> },
+    { id: "tips", title: "Tips", render: () => <TipsSimpleTile /> },
+  ]
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {items.map((item) => {
-        // COMPONENT TILE
-        if (item.kind === "component" && item.componentType) {
-          const Cmp = REGISTRY[item.componentType];
-          if (!Cmp) {
-            return (
-              <div key={item.id} className="rounded-xl border border-rose-700/50 bg-rose-950/40 p-4 text-rose-200">
-                Unknown component type: <b>{String(item.componentType)}</b>
+    <>
+      <GlobalHotkeys />
+      <div className="flex items-center justify-between mb-4">
+        <h1 className="text-xl font-semibold">AuthorOps — Local Dashboard Hub</h1>
+        {/* Global view/density prefs + quick toggle (uses localStorage ao::ui::prefs) */}
+        <UiToolbar />
+      </div>
+
+      <Accordion
+        type="multiple"
+        className="space-y-3"
+        value={open}
+        onValueChange={(v) => setOpen(v as string[])}
+      >
+        {tiles.map((tile) => (
+          <AccordionItem key={tile.id} value={tile.id} className="border rounded-lg px-3">
+            <AccordionTrigger className="text-left">
+              <div className="flex w-full items-center justify-between">
+                <span>{tile.title}</span>
+                <div className="flex items-center gap-2">
+                  {/* Deep-link to the single-board sidebar view */}
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/dashboards/${tile.id}`}>Open in Sidebar</Link>
+                  </Button>
+                </div>
               </div>
-            );
-          }
-          return (
-            <section key={item.id} className={card}>
-              <h2 className={title}>{item.title}</h2>
-              {item.description ? <p className={sub}>{item.description}</p> : null}
-              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-              <Cmp {...(item.props as any)} />
-            </section>
-          );
-        }
+            </AccordionTrigger>
+            <AccordionContent>
+              <Card className="p-4">
+                {/* BoardHost lazily loads heavy tiles via next/dynamic */}
+                <BoardHost tile={tile} />
+              </Card>
+            </AccordionContent>
+          </AccordionItem>
+        ))}
 
-        // LINK TILE (Docs / New Board)
-        if (item.kind === "link") {
-          return (
-            <a
-              key={item.id}
-              href={item.href}
-              className={`${card} block hover:border-slate-500 hover:bg-slate-900`}
-            >
-              <div className={title}>{item.title}</div>
-              {item.description ? <div className={sub}>{item.description}</div> : null}
-            </a>
-          );
-        }
-
-        // MARKDOWN TILE (Tips)
-        if (item.kind === "markdown") {
-          return (
-            <article key={item.id} className={card}>
-              <div className={title}>{item.title}</div>
-              {/* simple, readable markdown-ish block */}
-              <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-200">
-                {item.content}
-              </div>
-            </article>
-          );
-        }
-
-        return null;
-      })}
-    </div>
-  );
+        {extras.map((x) => (
+          <AccordionItem key={x.id} value={x.id} className="border rounded-lg px-3">
+            <AccordionTrigger className="text-left">{x.title}</AccordionTrigger>
+            <AccordionContent>{x.render()}</AccordionContent>
+          </AccordionItem>
+        ))}
+      </Accordion>
+    </>
+  )
 }

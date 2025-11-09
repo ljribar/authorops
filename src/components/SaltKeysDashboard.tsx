@@ -1,336 +1,395 @@
-"use client";
+"use client"
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react"
+import { usePersistentState } from "@/lib/usePersistentState"
+import { toast } from "sonner"
+import { cn } from "@/lib/utils"
+import { onCommand } from "@/lib/uibus"
 
-// ---- Types ----
-export type Chapter = {
-  id?: string;
-  num: number;
-  title: string;
-  status: "idea" | "planning" | "drafting" | "editing" | "proof" | "complete";
-  targetWords: number;
-  actualWords: number;
-  notes?: string;
-  pos?: number;
-  createdAt?: string;
-  updatedAt?: string;
-};
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { TooltipProvider, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
-export type Meta = {
-  bookTitle: string;
-  dailyGoal?: number;
-  startDate?: string; // ISO
-  deadline?: string;  // ISO
-};
+type ChapterStatus = "Outline" | "Drafting" | "Revising" | "Final" | "Done"
+const STATUSES: ChapterStatus[] = ["Outline", "Drafting", "Revising", "Final", "Done"]
 
-export type SaltKeysInitial = {
-  meta: Meta;
-  chapters: Chapter[];
-};
-
-type Props = {
-  storageKey: string;       // unique per book, e.g. "saltkeys-chapters-sk1"
-  initial: SaltKeysInitial; // seed used on first load or reset
-};
-
-// ---- Helpers ----
-type UnknownJson = any;
-
-function normalize(v: UnknownJson, fallback: SaltKeysInitial): SaltKeysInitial {
-  const meta: Meta = {
-    bookTitle: v?.meta?.bookTitle ?? fallback.meta.bookTitle ?? "Untitled",
-    dailyGoal: v?.meta?.dailyGoal ?? fallback.meta.dailyGoal,
-    startDate: v?.meta?.startDate ?? fallback.meta.startDate,
-    deadline: v?.meta?.deadline ?? fallback.meta.deadline,
-  };
-  const chapters: Chapter[] = Array.isArray(v?.chapters)
-    ? v.chapters.map((c: any, i: number) => ({
-        id: c?.id ?? `c_${i + 1}`,
-        num: Number.isFinite(+c?.num) ? Number(c.num) : i + 1,
-        title: String(c?.title ?? `Chapter ${i + 1}`),
-        status: sanitizeStatus(c?.status),
-        targetWords: Number.isFinite(+c?.targetWords) ? Number(c.targetWords) : 1500,
-        actualWords: Number.isFinite(+c?.actualWords) ? Number(c.actualWords) : 0,
-        notes: typeof c?.notes === "string" ? c.notes : "",
-        pos: Number.isFinite(+c?.pos) ? Number(c.pos) : i + 1,
-        createdAt: c?.createdAt ?? new Date().toISOString(),
-        updatedAt: c?.updatedAt ?? new Date().toISOString(),
-      }))
-    : [];
-  return { meta, chapters };
+type Chapter = {
+  id: string
+  index: number // chapter number (1-based visible)
+  title: string
+  status: ChapterStatus
+  words?: number
+  note?: string
+  done?: boolean
+  // any extra fields in JSON should be preserved by state updates
 }
 
-function readLocal<T = unknown>(key: string): T | null {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch { return null; }
+type SortKey = "index" | "title" | "status" | "words"
+
+type State = {
+  density: "compact" | "detailed"
+  search: string
+  sortKey: SortKey
+  sortDir: "asc" | "desc"
+  chapters: Chapter[]
 }
 
-function writeLocal<T>(key: string, value: T) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+function sid() { return Math.random().toString(36).slice(2, 9) }
+
+function download(filename: string, text: string, mime = "application/json") {
+  const blob = new Blob([text], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
 }
 
-function newId() {
-  return (globalThis.crypto?.randomUUID?.() ?? `c_${Math.random().toString(36).slice(2, 10)}`);
+// Default CSV shape (override with props if you need your exact legacy columns)
+function defaultToCSV(items: Chapter[]) {
+  const header = ["id","index","title","status","words","note","done"].join(",")
+  const lines = items.map(c =>
+    [c.id, c.index, c.title, c.status, c.words ?? "", (c.note ?? "").replaceAll("\n"," "), c.done ? "1":"0"]
+      .map(v => `"${String(v).replaceAll('"','""')}"`).join(",")
+  )
+  return [header, ...lines].join("\n")
 }
+function defaultFromCSV(text: string): Chapter[] {
+  const rows = text.trim().split(/\r?\n/)
+  if (rows.length <= 1) return []
+  const header = rows[0].split(",").map(h => h.replace(/(^"|"$)/g,""))
+  const pos = (k: string) => header.findIndex(h => h.trim().toLowerCase() === k)
+  const iId=pos("id"), iIdx=pos("index"), iTitle=pos("title"), iStatus=pos("status"), iWords=pos("words"), iNote=pos("note"), iDone=pos("done")
 
-function sanitizeStatus(x: any): Chapter["status"] {
-  const s = String(x ?? "planning").toLowerCase();
-  if (["idea","planning","drafting","editing","proof","complete"].includes(s)) return s as Chapter["status"];
-  return "planning";
-}
-
-// Tiny CSV parser (quoted fields & commas)
-function parseCsvLine(line: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let inQ = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (inQ) {
-      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
-      else if (ch === '"') { inQ = false; }
-      else { cur += ch; }
-    } else {
-      if (ch === ",") { out.push(cur); cur = ""; }
-      else if (ch === '"') { inQ = true; }
-      else { cur += ch; }
+  return rows.slice(1).map(r => {
+    const cols: string[] = []
+    let cur="", inQ=false
+    for (let i=0;i<r.length;i++){
+      const ch=r[i]
+      if (ch==='"' && r[i+1]==='"'){cur+='"'; i++; continue}
+      if (ch==='"'){inQ=!inQ; continue}
+      if (ch==="," && !inQ){cols.push(cur); cur=""; continue}
+      cur+=ch
     }
-  }
-  out.push(cur);
-  return out;
+    cols.push(cur)
+    const g = (i:number) => (i>=0? cols[i] ?? "" : "")
+    const idx = Number(g(iIdx)) || 0
+    const st = (g(iStatus) as ChapterStatus) || "Outline"
+    const wd = Number(g(iWords)) || undefined
+    const d = g(iDone).trim() === "1"
+    return {
+      id: g(iId) || sid(),
+      index: idx,
+      title: g(iTitle),
+      status: STATUSES.includes(st) ? st : "Outline",
+      words: wd,
+      note: g(iNote) || undefined,
+      done: d,
+    } as Chapter
+  }).filter(c => c.title)
 }
 
-// ---- Component ----
-export default function SaltKeysDashboard({ storageKey, initial }: Props) {
-  const [data, setData] = useState<SaltKeysInitial>(() =>
-    normalize(readLocal(storageKey) ?? initial, initial)
-  );
+export default function SaltKeysDashboard({
+  storageKey,
+  title = "Salt & Keys",
+  toCSV = defaultToCSV,
+  fromCSV = defaultFromCSV,
+}: {
+  storageKey: string
+  title?: string
+  toCSV?: (items: Chapter[]) => string
+  fromCSV?: (text: string) => Chapter[]
+}) {
+  const [state, setState] = usePersistentState<State>(storageKey, {
+    density: "compact",
+    search: "",
+    sortKey: "index",
+    sortDir: "asc",
+    chapters: [],
+  })
 
+  const searchRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    writeLocal(storageKey, normalize(data, initial));
+    const off1 = onCommand("openSearch", () => searchRef.current?.focus())
+    const off2 = onCommand("newItem", () => openNew())
+    const off3 = onCommand("toggleView", () =>
+      setState(s => ({ ...s, density: s.density === "compact" ? "detailed" : "compact" }))
+    )
+    return () => { off1(); off2(); off3() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, storageKey]);
+  }, [])
 
-  const totalWords = useMemo(
-    () => (data.chapters ?? []).reduce((sum, c) => sum + (c?.actualWords || 0), 0),
-    [data.chapters]
-  );
-
-  // ---- Actions ----
-  function addChapter() {
-    const nextNum = (data.chapters?.length ?? 0) + 1;
-    const ch: Chapter = {
-      id: newId(),
-      num: nextNum,
-      title: `Chapter ${nextNum}`,
-      status: "planning",
-      targetWords: 1500,
-      actualWords: 0,
-      pos: nextNum,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setData((prev) => ({ ...prev, chapters: [ ...(prev.chapters ?? []), ch ] }));
+  // editor
+  const [editing, setEditing] = useState<Chapter | null>(null)
+  function openNew() {
+    const nextIndex = (state.chapters.at(-1)?.index ?? 0) + 1
+    setEditing({ id: sid(), index: nextIndex, title: "", status: "Outline", words: undefined, note: "", done: false })
+  }
+  function openEdit(ch: Chapter) { setEditing({ ...ch }) }
+  function saveEdit() {
+    if (!editing) return
+    setState(s => {
+      const exists = s.chapters.some(c => c.id === editing.id)
+      const chapters = exists ? s.chapters.map(c => (c.id === editing.id ? editing : c)) : [...s.chapters, editing]
+      return { ...s, chapters }
+    })
+    setEditing(null)
+    toast.success("Saved chapter")
+  }
+  function remove(id: string) {
+    setState(s => ({ ...s, chapters: s.chapters.filter(c => c.id !== id) }))
+    toast.success("Removed")
   }
 
-  function updateChapter(id: string, patch: Partial<Chapter>) {
-    setData((prev) => ({
-      ...prev,
-      chapters: (prev.chapters ?? []).map((c) =>
-        (c.id ?? String(c.num)) === id ? { ...c, ...patch, updatedAt: new Date().toISOString() } : c
-      ),
-    }));
+  // sort/filter
+  const filtered = useMemo(() => {
+    const q = state.search.trim().toLowerCase()
+    let arr = state.chapters
+    if (q) {
+      arr = arr.filter(c => [String(c.index), c.title, c.status, c.words, c.note]
+        .some(v => String(v ?? "").toLowerCase().includes(q)))
+    }
+    const dir = state.sortDir === "asc" ? 1 : -1
+    return arr.slice().sort((a,b) => {
+      const k = state.sortKey
+      const av = k === "index" ? a.index : k === "words" ? (a.words ?? 0) : String((a as any)[k] ?? "").toLowerCase()
+      const bv = k === "index" ? b.index : k === "words" ? (b.words ?? 0) : String((b as any)[k] ?? "").toLowerCase()
+      if (av < bv) return -1 * dir
+      if (av > bv) return 1 * dir
+      return 0
+    })
+  }, [state])
+
+  function sortBy(k: SortKey) {
+    setState(s => ({
+      ...s,
+      sortKey: k,
+      sortDir: s.sortKey === k ? (s.sortDir === "asc" ? "desc" : "asc") : "asc",
+    }))
   }
 
-  function removeChapter(id: string) {
-    if (!confirm("Delete this chapter?")) return;
-    setData((prev) => ({
-      ...prev,
-      chapters: (prev.chapters ?? []).filter((c) => (c.id ?? String(c.num)) !== id),
-    }));
-  }
-
-  function resetToSeed() {
-    setData(normalize(initial, initial));
-  }
-
+  // import/export
   function exportJSON() {
-    const blob = new Blob([JSON.stringify(normalize(data, initial), null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${storageKey}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    download(`${title.toLowerCase().replace(/\s+/g,"-")}-chapters.json`, JSON.stringify(state.chapters, null, 2))
   }
-
-  // ---- Importers ----
-  function importJSON() {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = "application/json";
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
+  function exportCSV() {
+    download(`${title.toLowerCase().replace(/\s+/g,"-")}-chapters.csv`, toCSV(state.chapters), "text/csv")
+  }
+  function sampleCSV() {
+    const demo: Chapter[] = [
+      { id: sid(), index: 1, title: "Twelve Words", status: "Drafting", words: 1850, note: "Max & Tina cold open", done: false },
+      { id: sid(), index: 2, title: "Hardware Wallet", status: "Outline", words: 0, note: "Zarik-o offer", done: false },
+    ]
+    download("salt-keys.sample.csv", toCSV(demo), "text/csv")
+  }
+  function importJSON(evt: React.ChangeEvent<HTMLInputElement>) {
+    const f = evt.target.files?.[0]; if (!f) return
+    const reader = new FileReader()
+    reader.onload = () => {
       try {
-        const text = await file.text();
-        const next = normalize(JSON.parse(text), initial);
-        setData(next);
+        const arr = JSON.parse(String(reader.result)) as Chapter[]
+        setState(s => ({ ...s, chapters: arr }))
+        toast.success("Imported JSON")
       } catch {
-        alert("Invalid JSON file for chapters.");
+        toast.error("Invalid JSON")
       }
-    };
-    input.click();
+    }
+    reader.readAsText(f)
+    evt.target.value = ""
   }
-
-  function downloadSampleCSV() {
-    const headers = "num,title,status,targetWords,actualWords,notes\n";
-    const sample  = "1,Chapter 1,planning,1500,0,\n";
-    const blob = new Blob([headers + sample], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${storageKey}-chapters.sample.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
-
-  function importCSV(mode: "append" | "replace") {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".csv,text/csv";
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const text = await file.text();
-      const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
-      if (lines.length === 0) return;
-
-      const headers = parseCsvLine(lines[0]).map(h => h.trim().toLowerCase());
-      const idx = (name: string) => headers.findIndex(h => h === name.toLowerCase());
-
-      const out: Chapter[] = [];
-      for (let i = 1; i < lines.length; i++) {
-        const cols = parseCsvLine(lines[i]);
-        const get = (name: string) => {
-          const j = idx(name);
-          return j >= 0 ? cols[j] : "";
-        };
-        const num = Number(get("num")) || (i);
-        out.push({
-          id: newId(),
-          num,
-          title: get("title") || `Chapter ${num}`,
-          status: sanitizeStatus(get("status")),
-          targetWords: Number(get("targetWords")) || 1500,
-          actualWords: Number(get("actualWords")) || 0,
-          notes: get("notes") || "",
-          pos: num,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
+  function importCSV(evt: React.ChangeEvent<HTMLInputElement>) {
+    const f = evt.target.files?.[0]; if (!f) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        const arr = fromCSV(String(reader.result))
+        setState(s => ({ ...s, chapters: arr }))
+        toast.success("Imported CSV")
+      } catch {
+        toast.error("Invalid CSV")
       }
-
-      setData(prev => ({
-        ...prev,
-        chapters: mode === "append" ? [ ...(prev.chapters ?? []), ...out ] : out
-      }));
-    };
-    input.click();
+    }
+    reader.readAsText(f)
+    evt.target.value = ""
   }
 
-  const btn = "rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-1.5 text-sm text-slate-200 hover:border-slate-500 hover:bg-slate-900";
+  const totals = useMemo(() => {
+    const words = state.chapters.reduce((n, c) => n + (c.words ?? 0), 0)
+    const done = state.chapters.filter(c => c.status === "Done" || c.done).length
+    return { words, done, count: state.chapters.length }
+  }, [state.chapters])
 
-  // ---- UI ----
   return (
-    <div className="space-y-3">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="text-sm font-semibold text-slate-100">{data.meta.bookTitle}</div>
-          <div className="text-xs text-slate-400">
-            Total words: {totalWords.toLocaleString()} {data.meta.dailyGoal ? `• Daily goal ${data.meta.dailyGoal}` : ""}
+    <Card className="overflow-hidden">
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle>{title} — Chapters</CardTitle>
+        <TooltipProvider>
+        <div className="flex items-center gap-2">
+          <div className="text-xs text-muted-foreground mr-2">
+            {totals.done}/{totals.count} done · {totals.words.toLocaleString()} words
           </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={addChapter} className={btn}>+ Add chapter</button>
-          <button onClick={exportJSON} className={btn}>Export JSON</button>
-          <button onClick={importJSON} className={btn}>Import JSON</button>
-          <button onClick={() => importCSV("append")} className={btn}>Import CSV (Append)</button>
-          <button onClick={() => importCSV("replace")} className={btn}>Import CSV (Replace)</button>
-          <button onClick={downloadSampleCSV} className={btn}>Sample CSV</button>
-          <button onClick={resetToSeed} className={btn} title="Replace current data with the initial seed for this tile">
-            Reset to seed
-          </button>
-        </div>
-      </header>
 
-      <table className="w-full text-sm">
-        <thead className="text-left text-slate-300">
-          <tr>
-            <th className="py-1 pr-2 w-[44px]">#</th>
-            <th className="py-1 pr-2">Title</th>
-            <th className="py-1 pr-2 w-[140px]">Status</th>
-            <th className="py-1 pr-2 w-[96px]">Target</th>
-            <th className="py-1 pr-2 w-[96px]">Actual</th>
-            <th className="py-1 pr-2 w-[72px]"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {(data.chapters ?? []).map((c) => {
-            const id = c.id ?? String(c.num);
-            return (
-              <tr key={id} className="border-t border-slate-800">
-                <td className="py-1 pr-2 text-slate-300">{c.num}</td>
-                <td className="py-1 pr-2">
-                  <input
-                    className="w-full rounded border border-slate-800 bg-slate-950 px-2 py-1 text-slate-200"
-                    value={c.title}
-                    onChange={(e) => updateChapter(id, { title: e.target.value })}
-                  />
-                </td>
-                <td className="py-1 pr-2">
-                  <select
-                    value={c.status}
-                    onChange={(e) => updateChapter(id, { status: e.target.value as Chapter["status"] })}
-                    className="w-full rounded border border-slate-800 bg-slate-950 px-2 py-1 text-slate-200"
-                  >
-                    <option value="idea">idea</option>
-                    <option value="planning">planning</option>
-                    <option value="drafting">drafting</option>
-                    <option value="editing">editing</option>
-                    <option value="proof">proof</option>
-                    <option value="complete">complete</option>
-                  </select>
-                </td>
-                <td className="py-1 pr-2">
-                  <input
-                    type="number"
-                    className="w-full rounded border border-slate-800 bg-slate-950 px-2 py-1 text-slate-200"
-                    value={c.targetWords}
-                    onChange={(e) => updateChapter(id, { targetWords: Number(e.target.value || 0) })}
-                  />
-                </td>
-                <td className="py-1 pr-2">
-                  <input
-                    type="number"
-                    className="w-full rounded border border-slate-800 bg-slate-950 px-2 py-1 text-slate-200"
-                    value={c.actualWords}
-                    onChange={(e) => updateChapter(id, { actualWords: Number(e.target.value || 0) })}
-                  />
-                </td>
-                <td className="py-1 pr-2 text-right">
-                  <button
-                    onClick={() => removeChapter(id)}
-                    className="rounded-md border border-rose-800 px-2 py-1 text-xs text-rose-300 hover:border-rose-600"
-                  >
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
+          <Input
+            ref={searchRef}
+            value={state.search}
+            onChange={e => setState(s => ({ ...s, search: e.target.value }))}
+            placeholder="Search chapters… (/)"
+            className="w-64"
+          />
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="outline" onClick={() =>
+                setState(s => ({ ...s, density: s.density === "compact" ? "detailed" : "compact" }))
+              }>
+                {state.density === "compact" ? "Compact" : "Detailed"}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Toggle density (v)</TooltipContent>
+          </Tooltip>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="secondary">Import/Export</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <label className="cursor-pointer">
+                <input type="file" accept="application/json" className="hidden" onChange={importJSON}/>
+                <span className="block px-2 py-1.5">Import JSON…</span>
+              </label>
+              <label className="cursor-pointer">
+                <input type="file" accept=".csv,text/csv" className="hidden" onChange={importCSV}/>
+                <span className="block px-2 py-1.5">Import CSV…</span>
+              </label>
+              <DropdownMenuSeparator/>
+              <DropdownMenuItem onClick={exportJSON}>Export JSON</DropdownMenuItem>
+              <DropdownMenuItem onClick={exportCSV}>Export CSV</DropdownMenuItem>
+              <DropdownMenuSeparator/>
+              <DropdownMenuItem onClick={sampleCSV}>Download Sample CSV</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <Button onClick={() => openNew()} title="New (n)">New</Button>
+        </div>
+        </TooltipProvider>
+      </CardHeader>
+
+      <CardContent className={cn(state.density === "compact" ? "p-4" : "p-6")}>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-14 cursor-pointer" onClick={() => sortBy("index")}>#</TableHead>
+                <TableHead className="cursor-pointer" onClick={() => sortBy("title")}>Title</TableHead>
+                <TableHead className="w-44 cursor-pointer" onClick={() => sortBy("status")}>Status</TableHead>
+                <TableHead className="w-24 cursor-pointer" onClick={() => sortBy("words")}>Words</TableHead>
+                <TableHead>Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filtered.map(ch => (
+                <TableRow key={ch.id}>
+                  <TableCell>{ch.index}</TableCell>
+                  <TableCell>
+                    <div className="font-medium">{ch.title}</div>
+                    {state.density === "detailed" && ch.note ? (
+                      <div className="text-xs text-muted-foreground line-clamp-2">{ch.note}</div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>
+                    <Select value={ch.status} onValueChange={(v: ChapterStatus) =>
+                      setState(s => ({ ...s, chapters: s.chapters.map(c => c.id === ch.id ? { ...c, status: v } : c) }))
+                    }>
+                      <SelectTrigger><SelectValue placeholder="Status"/></SelectTrigger>
+                      <SelectContent>
+                        {STATUSES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </TableCell>
+                  <TableCell>
+                    <Input
+                      type="number"
+                      value={ch.words ?? ""}
+                      onChange={e => {
+                        const n = e.target.value === "" ? undefined : Number(e.target.value)
+                        setState(s => ({ ...s, chapters: s.chapters.map(c => c.id === ch.id ? { ...c, words: n } : c) }))
+                      }}
+                      className="w-24"
+                    />
+                  </TableCell>
+                  <TableCell className="space-x-2">
+                    <Button size="sm" variant="outline" onClick={() => openEdit(ch)}>Edit</Button>
+                    <Button size="sm" variant="destructive" onClick={() => remove(ch.id)}>Delete</Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {!filtered.length && (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center text-muted-foreground py-10">
+                    No chapters. Click <span className="font-medium">New</span> or import CSV/JSON.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </CardContent>
+
+      <Dialog open={!!editing} onOpenChange={o => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing && state.chapters.some(c => c.id === editing.id) ? "Edit Chapter" : "New Chapter"}</DialogTitle>
+          </DialogHeader>
+          {editing && (
+            <div className="grid gap-3">
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  type="number"
+                  value={editing.index}
+                  onChange={e => setEditing({ ...editing, index: Number(e.target.value) || 0 })}
+                  placeholder="Chapter #"
+                />
+                <Select value={editing.status} onValueChange={(v: ChapterStatus) => setEditing({ ...editing, status: v })}>
+                  <SelectTrigger><SelectValue placeholder="Status"/></SelectTrigger>
+                  <SelectContent>
+                    {STATUSES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Input
+                value={editing.title}
+                onChange={e => setEditing({ ...editing, title: e.target.value })}
+                placeholder="Title"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  type="number"
+                  value={editing.words ?? ""}
+                  onChange={e => setEditing({ ...editing, words: e.target.value === "" ? undefined : Number(e.target.value) })}
+                  placeholder="Words"
+                />
+                <Input
+                  value={editing.note ?? ""}
+                  onChange={e => setEditing({ ...editing, note: e.target.value })}
+                  placeholder="Note"
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter className="mt-4">
+            <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
+            <Button onClick={saveEdit} disabled={!editing?.title?.trim() || !editing?.index}>Save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  )
 }

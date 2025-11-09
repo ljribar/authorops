@@ -1,7 +1,7 @@
 # AuthorOps Docs
 
-This page renders any Markdown file placed at **/public/docs/index.md**.
-- Put your project README here or paste quick notes.
-- You can also link to other docs in /public.
+- **Dashboards** live in `data/dashboards.json`
+- **Storage** keys are prefixed `ao::`
+- **CSV/JSON** formats are stable
 
-_You can replace this file with your real docs._
+_Add your project notes here._

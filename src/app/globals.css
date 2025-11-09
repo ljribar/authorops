@@ -1,26 +1,238 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@plugin "tailwindcss-animate";
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+@custom-variant dark (&:where(.dark, [data-theme="dark"]));
 
-@media (prefers-color-scheme: dark) {
+
+@import "tailwindcss";
+
+/* ---- shadcn tokens (base + themes) ---- */
+@layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    /* Light (base) */
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 98%;
+    --muted: 217.2 32.6% 17.5%;
+    --muted-foreground: 215 20.2% 65.1%;
+
+    --card: 222.2 47.4% 11.2%;
+    --card-foreground: 210 40% 98%;
+
+    --popover: 222.2 47.4% 11.2%;
+    --popover-foreground: 210 40% 98%;
+
+    --border: 217.2 32.6% 17.5%;
+    --input: 217.2 32.6% 17.5%;
+    --ring: 212.7 26.8% 83.9%;
+
+    --primary: 210 40% 98%;
+    --primary-foreground: 222.2 47.4% 11.2%;
+
+    --secondary: 217.2 32.6% 17.5%;
+    --secondary-foreground: 210 40% 98%;
+
+    --accent: 217.2 32.6% 17.5%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 210 40% 98%;
+
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    /* Dark override (if you toggle 'dark' class directly) */
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 46.9%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222.2 84% 4.9%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222.2 84% 4.9%;
+
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 222.2 84% 4.9%;
+
+    --primary: 222.2 47.4% 11.2%;
+    --primary-foreground: 210 40% 98%;
+
+    --secondary: 210 40% 96.1%;
+    --secondary-foreground: 222.2 47.4% 11.2%;
+
+    --accent: 210 40% 96.1%;
+    --accent-foreground: 222.2 47.4% 11.2%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 100%;
+  }
+
+  /* ---------- THEME VARIANTS (attribute on <html>) ---------- */
+  /* Cobalt (blue focus) */
+  :root[data-theme="cobalt"] {
+    --background: 222 47% 7%;
+    --foreground: 210 40% 98%;
+    --card: 222 47% 10%;
+    --card-foreground: 210 40% 98%;
+    --muted: 224 32% 18%;
+    --muted-foreground: 215 20% 65%;
+
+    --primary: 221 83% 53%;       /* ~blue-600 */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 224 32% 18%;
+    --secondary-foreground: 210 40% 98%;
+
+    --accent: 221 83% 53%;
+    --accent-foreground: 0 0% 100%;
+
+    --border: 224 32% 18%;
+    --input: 224 32% 18%;
+    --ring: 221 83% 60%;
+  }
+
+  /* Jade/Emerald (green focus) */
+  :root[data-theme="jade"] {
+    --background: 160 20% 7%;
+    --foreground: 150 20% 96%;
+    --card: 160 20% 10%;
+    --card-foreground: 150 20% 96%;
+    --muted: 160 15% 18%;
+    --muted-foreground: 150 16% 70%;
+
+    --primary: 142 72% 29%;      /* ~emerald-700 */
+    --primary-foreground: 144 70% 95%;
+
+    --secondary: 160 15% 18%;
+    --secondary-foreground: 150 20% 96%;
+
+    --accent: 142 72% 29%;
+    --accent-foreground: 144 70% 95%;
+
+    --border: 160 15% 18%;
+    --input: 160 15% 18%;
+    --ring: 142 72% 35%;
+  }
+
+  /* Copper (orange focus) */
+  :root[data-theme="copper"] {
+    --background: 18 35% 8%;
+    --foreground: 30 40% 96%;
+    --card: 18 35% 11%;
+    --card-foreground: 30 40% 96%;
+    --muted: 18 25% 18%;
+    --muted-foreground: 30 20% 70%;
+
+    --primary: 22 90% 50%;       /* ~orange-500 */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 18 25% 18%;
+    --secondary-foreground: 30 40% 96%;
+
+    --accent: 22 90% 50%;
+    --accent-foreground: 0 0% 100%;
+
+    --border: 18 25% 18%;
+    --input: 18 25% 18%;
+    --ring: 22 90% 56%;
+  }
+
+  /* Autumn (warm mix) */
+  :root[data-theme="autumn"] {
+    --background: 24 25% 8%;
+    --foreground: 40 35% 96%;
+    --card: 24 25% 11%;
+    --card-foreground: 40 35% 96%;
+    --muted: 24 20% 18%;
+    --muted-foreground: 35 18% 70%;
+
+    --primary: 28 85% 45%;
+    --primary-foreground: 40 35% 96%;
+
+    --secondary: 12 80% 40%;
+    --secondary-foreground: 40 35% 96%;
+
+    --accent: 50 90% 40%;
+    --accent-foreground: 24 25% 10%;
+
+    --border: 24 20% 18%;
+    --input: 24 20% 18%;
+    --ring: 28 85% 50%;
+  }
+
+  /* Spring (light, fresh) */
+  :root[data-theme="spring"] {
+    --background: 150 30% 95%;
+    --foreground: 160 25% 20%;
+    --card: 0 0% 100%;
+    --card-foreground: 160 25% 20%;
+    --muted: 150 20% 90%;
+    --muted-foreground: 160 15% 35%;
+
+    --primary: 142 71% 45%;      /* emerald-500 */
+    --primary-foreground: 144 70% 96%;
+
+    --secondary: 199 89% 48%;    /* sky-500 */
+    --secondary-foreground: 0 0% 100%;
+
+    --accent: 271 81% 56%;       /* violet-500 */
+    --accent-foreground: 0 0% 100%;
+
+    --border: 150 20% 85%;
+    --input: 150 20% 85%;
+    --ring: 142 71% 50%;
+  }
+
+  /* Apply tokens */
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
 }
+
+

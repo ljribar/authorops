@@ -31,10 +31,10 @@ export default function DocsPage() {
 
   if (err) {
     return (
-      <div className="mx-auto max-w-3xl rounded-xl border border-slate-700 bg-slate-900/40 p-6 text-slate-200">
-        <h1 className="mb-2 text-lg font-semibold text-slate-100">Docs</h1>
+      <div className="mx-auto max-w-3xl rounded-xl border border-border bg-background/40 p-6 text-foreground">
+        <h1 className="mb-2 text-lg font-semibold text-foreground">Docs</h1>
         <p className="text-sm text-rose-300">Error: {err}</p>
-        <p className="mt-2 text-sm text-slate-300">
+        <p className="mt-2 text-sm text-foreground">
           Create <code>/public/docs/index.md</code> to get started.
         </p>
       </div>
@@ -43,15 +43,15 @@ export default function DocsPage() {
 
   if (!md) {
     return (
-      <div className="mx-auto max-w-3xl rounded-xl border border-slate-700 bg-slate-900/40 p-6 text-slate-200">
+      <div className="mx-auto max-w-3xl rounded-xl border border-border bg-background/40 p-6 text-foreground">
         Loading docs…
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-3xl rounded-xl border border-slate-700 bg-slate-900/40 p-6 text-slate-200">
-      <h1 className="mb-4 text-lg font-semibold text-slate-100">Docs</h1>
+    <div className="mx-auto max-w-3xl rounded-xl border border-border bg-background/40 p-6 text-foreground">
+      <h1 className="mb-4 text-lg font-semibold text-foreground">Docs</h1>
       {/* Simple, readable markdown block; if you add a parser later, replace this */}
       <pre className="whitespace-pre-wrap text-sm leading-relaxed">{md}</pre>
     </div>

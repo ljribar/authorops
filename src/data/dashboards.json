@@ -1,0 +1,44 @@
+[
+  {
+    "id": "author-todos",
+    "title": "Author To-Dos",
+    "component": "PriorityTodoList",
+    "storageKey": "ao::author-todos::state",
+    "seq": 10
+  },
+  {
+    "id": "dumoire",
+    "title": "DuMoire",
+    "component": "SaltKeysDashboard",
+    "storageKey": "ao::dumoire::state",
+    "seq": 20
+  },
+  {
+    "id": "kanban",
+    "title": "Kanban Board",
+    "component": "KanbanBoard",
+    "storageKey": "ao::kanban::state",
+    "seq": 30
+  },
+  {
+    "id": "upcoming",
+    "title": "Upcoming Books",
+    "component": "UpcomingBooksList",
+    "storageKey": "ao::upcoming::state",
+    "seq": 40
+  },
+  {
+    "id": "admin",
+    "title": "Admin Tools",
+    "component": "AdminTools",
+    "storageKey": "ao::admin::state",
+    "seq": 50
+  },
+  {
+    "id": "docs",
+    "title": "Docs",
+    "component": "Docs",
+    "storageKey": "ao::docs",
+    "seq": 60
+  }
+]

@@ -1,621 +1,383 @@
-"use client";
+"use client"
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react"
+import { usePersistentState } from "@/lib/usePersistentState"
+import { toast } from "sonner"
+import { cn } from "@/lib/utils"
+import { uibus } from "@/lib/uibus"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { TooltipProvider, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
-/* ----------------------------- Types & Props ----------------------------- */
+type Status = "Planned" | "Drafting" | "Editing" | "Design" | "Launched" | "Paused"
+type Book = {
+  id: string
+  title: string
+  genre?: string
+  date?: string // ISO or free text
+  status: Status
+  note?: string
+}
 
-export type BookStatus =
-  | "Idea"
-  | "Planning"
-  | "Drafting"
-  | "Editing"
-  | "Marketing"
-  | "Complete";
+type SortKey = "title" | "genre" | "date" | "status"
 
-export type Book = {
-  id: string;
-  title: string;
-  genre?: string;
-  expectedPubDate?: string; // free text or YYYY-MM-DD
-  status: BookStatus;
-  notes?: string;
-  order?: number; // manual ordering
-};
+type StateShape = {
+  items: Book[]
+  search: string
+  sortKey: SortKey
+  sortDir: "asc" | "desc"
+  density: "compact" | "detailed"
+}
 
-export type UpcomingBooksState = {
-  books: Book[];
-};
+const STATUS: Status[] = ["Planned", "Drafting", "Editing", "Design", "Launched", "Paused"]
 
-type ViewMode = "compact" | "detailed";
+function safeId() {
+  return Math.random().toString(36).slice(2, 9)
+}
+
+function download(filename: string, text: string, mime = "application/json") {
+  const blob = new Blob([text], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
+function toCSV(items: Book[]) {
+  const header = ["id", "title", "genre", "date", "status", "note"].join(",")
+  const lines = items.map(b =>
+    [b.id, b.title, b.genre ?? "", b.date ?? "", b.status, (b.note ?? "").replaceAll("\n", " ")].map(v =>
+      `"${String(v).replaceAll('"', '""')}"`
+    ).join(",")
+  )
+  return [header, ...lines].join("\n")
+}
+
+function fromCSV(text: string): Book[] {
+  // Simple CSV parser tolerant to quotes/commas — good enough for our schema
+  const rows = text.trim().split(/\r?\n/)
+  if (rows.length <= 1) return []
+  const header = rows[0].split(",").map(h => h.replace(/(^"|"$)/g, ""))
+  const idx = (k: string) => header.findIndex(h => h.trim().toLowerCase() === k)
+  const idI = idx("id"), titleI = idx("title"), genreI = idx("genre"), dateI = idx("date"), statusI = idx("status"), noteI = idx("note")
+
+  return rows.slice(1).map(r => {
+    // naive split respecting quotes
+    const cols: string[] = []
+    let cur = "", inQ = false
+    for (let i = 0; i < r.length; i++) {
+      const ch = r[i]
+      if (ch === '"' && r[i + 1] === '"') { cur += '"'; i++; continue }
+      if (ch === '"') { inQ = !inQ; continue }
+      if (ch === "," && !inQ) { cols.push(cur); cur = ""; continue }
+      cur += ch
+    }
+    cols.push(cur)
+    const val = (i: number) => (i >= 0 ? cols[i] ?? "" : "")
+    const status = (val(statusI) as Status) || "Planned"
+    return {
+      id: val(idI) || safeId(),
+      title: val(titleI),
+      genre: val(genreI) || undefined,
+      date: val(dateI) || undefined,
+      status: STATUS.includes(status) ? status : "Planned",
+      note: val(noteI) || undefined,
+    } as Book
+  }).filter(b => b.title)
+}
 
 export default function UpcomingBooksList({
   storageKey,
-  initial,
+  initialItems = [],
+  listTitle = "Upcoming Books",
 }: {
-  storageKey: string; // e.g. "upcoming-books"
-  initial: UpcomingBooksState;
+  storageKey: string // e.g. "ao::upcoming::state"
+  initialItems?: Book[]
+  listTitle?: string
 }) {
-  /* ------------------------------- Helpers ------------------------------- */
+  const [state, setState] = usePersistentState<StateShape>(storageKey, {
+    items: initialItems,
+    search: "",
+    sortKey: "title",
+    sortDir: "asc",
+    density: "compact",
+  })
 
-  const btn =
-    "rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-1.5 text-sm text-slate-200 hover:border-slate-500 hover:bg-slate-900";
-  const input =
-    "rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-1.5 text-sm text-slate-200 placeholder-slate-400";
-  const inputSmall =
-    "rounded-md border border-slate-700 bg-slate-900/40 px-2 py-1 text-sm text-slate-200 placeholder-slate-400 w-full";
-
-  const newId = () =>
-    globalThis.crypto?.randomUUID?.() ??
-    `b_${Math.random().toString(36).slice(2, 10)}`;
-
-  const readLocal = <T,>(key: string): T | null => {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? (JSON.parse(raw) as T) : null;
-    } catch {
-      return null;
-    }
-  };
-  const writeLocal = (key: string, v: unknown) => {
-    try {
-      localStorage.setItem(key, JSON.stringify(v));
-    } catch {}
-  };
-
-  const sanitizeStatus = (s?: string): BookStatus => {
-    const x = String(s ?? "Idea").trim().toLowerCase();
-    const map: Record<string, BookStatus> = {
-      idea: "Idea",
-      planning: "Planning",
-      drafting: "Drafting",
-      editing: "Editing",
-      marketing: "Marketing",
-      complete: "Complete",
-    };
-    return map[x] ?? "Idea";
-  };
-
-  const normalize = (v: any, fallback: UpcomingBooksState): UpcomingBooksState => {
-    const arr: Book[] = Array.isArray(v?.books)
-      ? v.books.map((b: any, i: number) => ({
-          id: b?.id ?? newId(),
-          title: String(b?.title ?? `Untitled ${i + 1}`),
-          genre: typeof b?.genre === "string" ? b.genre : "",
-          expectedPubDate: typeof b?.expectedPubDate === "string" ? b.expectedPubDate : "",
-          status: sanitizeStatus(b?.status),
-          notes: typeof b?.notes === "string" ? b.notes : "",
-          order: Number.isFinite(+b?.order) ? Number(b.order) : i + 1,
-        }))
-      : [];
-    return { books: arr.length ? arr : [...(fallback.books ?? [])] };
-  };
-
-  /* -------------------------------- State -------------------------------- */
-
-  const [state, setState] = useState<UpcomingBooksState>(() =>
-    normalize(readLocal<UpcomingBooksState>(storageKey) ?? initial, initial)
-  );
-  const viewKey = `${storageKey}::view`;
-  const [view, setView] = useState<ViewMode>(() => readLocal<ViewMode>(viewKey) ?? "compact");
-
+  // keyboard hooks via UiBus
   useEffect(() => {
-    writeLocal(storageKey, normalize(state, initial));
+    const off = uibus.on("command", ({ id }) => {
+      if (id === "search.open") {
+        searchRef.current?.focus()
+      }
+      if (id === "upcoming.new" || id === "list.new" || id === "tile.new") {
+        // your existing “add new book” handler
+        onAddNew() // <- whatever function creates a new item
+      }
+      if (id === "toggleView") {
+        setState(s => ({ ...s, density: s.density === "compact" ? "detailed" : "compact" }))
+        toast.success(`Density: ${state.density === "compact" ? "detailed" : "compact"}`)
+      }
+    })
+
+    return off
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
+  }, [])
 
-  useEffect(() => {
-    writeLocal(viewKey, view);
-  }, [view]);
+  const [editing, setEditing] = useState<Book | null>(null)
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
 
-  const [q, setQ] = useState("");
-  const [sortBy, setSortBy] = useState<"order" | "status" | "date">("order");
-
-  // editor modal state
-  type Draft = { id?: string; title: string; genre: string; expectedPubDate: string; status: BookStatus; notes: string; };
-  const emptyDraft: Draft = { title: "", genre: "", expectedPubDate: "", status: "Planning", notes: "" };
-  const [editing, setEditing] = useState<null | Draft>(null);
-
-  const books = state.books;
-
-  /* ------------------------------- Derived ------------------------------- */
+  function openEditor(book?: Book) {
+    setEditing(book ?? { id: safeId(), title: "", genre: "", date: "", status: "Planned", note: "" })
+  }
+  function saveEditing() {
+    if (!editing) return
+    setState(s => {
+      const exists = s.items.some(b => b.id === editing.id)
+      const items = exists ? s.items.map(b => (b.id === editing.id ? editing : b)) : [editing, ...s.items]
+      return { ...s, items }
+    })
+    toast.success("Saved book")
+    setEditing(null)
+  }
+  function remove(id: string) {
+    setState(s => ({ ...s, items: s.items.filter(b => b.id !== id) }))
+    toast.success("Removed")
+  }
+  function update(id: string, patch: Partial<Book>) {
+    setState(s => ({ ...s, items: s.items.map(b => (b.id === id ? { ...b, ...patch } : b)) }))
+  }
+  function setSearch(v: string) {
+    setState(s => ({ ...s, search: v }))
+  }
+  function toggleDensity() {
+    setState(s => ({ ...s, density: s.density === "compact" ? "detailed" : "compact" }))
+  }
+  function sortBy(k: SortKey) {
+    setState(s => ({
+      ...s,
+      sortKey: k,
+      sortDir: s.sortKey === k ? (s.sortDir === "asc" ? "desc" : "asc") : "asc",
+    }))
+  }
+  function onDragStart(index: number) { setDragIndex(index) }
+  function onDragOver(e: React.DragEvent) { e.preventDefault() }
+  function onDrop(index: number) {
+    if (dragIndex === null || dragIndex === index) return
+    setState(s => {
+      const items = s.items.slice()
+      const [moved] = items.splice(dragIndex, 1)
+      items.splice(index, 0, moved)
+      return { ...s, items }
+    })
+    setDragIndex(null)
+  }
 
   const filtered = useMemo(() => {
-    const query = q.trim().toLowerCase();
-    const base = !query
-      ? books
-      : books.filter(
-          (b) =>
-            b.title.toLowerCase().includes(query) ||
-            (b.genre ?? "").toLowerCase().includes(query) ||
-            (b.status ?? "").toLowerCase().includes(query) ||
-            (b.notes ?? "").toLowerCase().includes(query)
-        );
-
-    const sorted = [...base];
-    if (sortBy === "order") {
-      sorted.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    } else if (sortBy === "status") {
-      const rank: BookStatus[] = ["Idea", "Planning", "Drafting", "Editing", "Marketing", "Complete"];
-      const idx = (s: BookStatus) => rank.indexOf(s);
-      sorted.sort((a, b) => idx(a.status) - idx(b.status) || a.title.localeCompare(b.title));
-    } else if (sortBy === "date") {
-      sorted.sort((a, b) => (a.expectedPubDate ?? "").localeCompare(b.expectedPubDate ?? ""));
+    const q = state.search.trim().toLowerCase()
+    let arr = state.items
+    if (q) {
+      arr = arr.filter(b =>
+        [b.title, b.genre, b.date, b.status, b.note].some(v => (v ?? "").toLowerCase().includes(q))
+      )
     }
-    return sorted;
-  }, [books, q, sortBy]);
-
-  /* --------------------------------- CRUD -------------------------------- */
-
-  function addBook() {
-    setEditing({ ...emptyDraft });
-  }
-
-  function startEdit(b: Book) {
-    setEditing({
-      id: b.id,
-      title: b.title,
-      genre: b.genre ?? "",
-      expectedPubDate: b.expectedPubDate ?? "",
-      status: b.status,
-      notes: b.notes ?? "",
-    });
-  }
-
-  function saveDraft(d: Draft) {
-    if (!d.title.trim()) {
-      alert("Title is required.");
-      return;
-    }
-    if (d.id) {
-      // update
-      setState((prev) => ({
-        books: prev.books.map((x) =>
-          x.id === d.id
-            ? { ...x, title: d.title, genre: d.genre, expectedPubDate: d.expectedPubDate, status: d.status, notes: d.notes }
-            : x
-        ),
-      }));
-    } else {
-      const maxOrder = Math.max(0, ...books.map((b) => b.order ?? 0));
-      const b: Book = {
-        id: newId(),
-        title: d.title,
-        genre: d.genre,
-        expectedPubDate: d.expectedPubDate,
-        status: d.status,
-        notes: d.notes,
-        order: maxOrder + 1,
-      };
-      setState((prev) => ({ books: [...prev.books, b] }));
-    }
-    setEditing(null);
-  }
-
-  function removeBook(id: string) {
-    if (!confirm("Delete this book?")) return;
-    setState((prev) => ({ books: prev.books.filter((b) => b.id !== id) }));
-  }
-
-  /* ------------------------------- DnD order ------------------------------ */
-
-  const [dragId, setDragId] = useState<string | null>(null);
-
-  function onDragStart(e: React.DragEvent<HTMLLIElement>, id: string) {
-    setDragId(id);
-    e.dataTransfer.setData("text/plain", id);
-    e.dataTransfer.effectAllowed = "move";
-  }
-  function onDragOver(e: React.DragEvent<HTMLLIElement>) {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-  }
-  function onDrop(e: React.DragEvent<HTMLLIElement>, targetId: string) {
-    e.preventDefault();
-    const sourceId = e.dataTransfer.getData("text/plain") || dragId;
-    if (!sourceId || sourceId === targetId) return;
-
-    const arr = [...books];
-    const from = arr.findIndex((b) => b.id === sourceId);
-    const to = arr.findIndex((b) => b.id === targetId);
-    if (from < 0 || to < 0) return;
-
-    const [moved] = arr.splice(from, 1);
-    arr.splice(to, 0, moved);
-    const re = arr.map((b, i) => ({ ...b, order: i + 1 }));
-    setState({ books: re });
-    setDragId(null);
-  }
-
-  /* ----------------------------- Import / Export ----------------------------- */
+    const dir = state.sortDir === "asc" ? 1 : -1
+    arr = arr.slice().sort((a, b) => {
+      const k = state.sortKey
+      const av = (a[k] ?? "").toString().toLowerCase()
+      const bv = (b[k] ?? "").toString().toLowerCase()
+      return av < bv ? -1 * dir : av > bv ? 1 * dir : 0
+    })
+    return arr
+  }, [state.items, state.search, state.sortKey, state.sortDir])
 
   function exportJSON() {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${storageKey}.books.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    download("upcoming-books.json", JSON.stringify(state.items, null, 2))
   }
-
-  function importJSON() {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = "application/json";
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const next = normalize(JSON.parse(text), initial);
-        setState(next);
-      } catch {
-        alert("Invalid JSON.");
-      }
-    };
-    input.click();
-  }
-
-  // CSV helpers
-  const csvEscape = (val: unknown) => {
-    const v = String(val ?? "");
-    return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-  };
-
   function exportCSV() {
-    const headers = ["title", "genre", "expectedPubDate", "status", "notes", "order"];
-    const rows = [headers.join(",")];
-
-    for (const b of books) {
-      rows.push(
-        [
-          b.title,
-          b.genre ?? "",
-          b.expectedPubDate ?? "",
-          b.status ?? "Idea",
-          (b.notes ?? "").replace(/\r?\n/g, " "),
-          String(b.order ?? "")
-        ].map(csvEscape).join(",")
-      );
-    }
-
-    const blob = new Blob([rows.join("\n")], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${storageKey}-books.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    download("upcoming-books.csv", toCSV(state.items), "text/csv")
   }
-
-  function parseCsvLine(line: string): string[] {
-    const out: string[] = [];
-    let cur = "";
-    let inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (inQ) {
-        if (ch === '"' && line[i + 1] === '"') {
-          cur += '"';
-          i++;
-        } else if (ch === '"') {
-          inQ = false;
-        } else {
-          cur += ch;
-        }
-      } else {
-        if (ch === ",") {
-          out.push(cur);
-          cur = "";
-        } else if (ch === '"') {
-          inQ = true;
-        } else {
-          cur += ch;
-        }
+  function sampleCSV() {
+    const sample: Book[] = [
+      { id: safeId(), title: "Salt & Keys: Twelve Words", genre: "Thriller", date: "2026-01-15", status: "Drafting", note: "Desert chase" },
+      { id: safeId(), title: "Calm After the Storm", genre: "Nonfiction", date: "2025-02-05", status: "Design", note: "Post-election feelings" },
+    ]
+    download("upcoming-books.sample.csv", toCSV(sample), "text/csv")
+  }
+  function importJSON(evt: React.ChangeEvent<HTMLInputElement>) {
+    const file = evt.target.files?.[0]; if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        const obj = JSON.parse(String(reader.result)) as Book[]
+        setState(s => ({ ...s, items: obj }))
+        toast.success("Imported JSON")
+      } catch {
+        toast.error("Invalid JSON")
       }
     }
-    out.push(cur);
-    return out;
+    reader.readAsText(file)
+    evt.target.value = ""
   }
-
-  function importCSV(mode: "append" | "replace") {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".csv,text/csv";
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const text = await file.text();
-      const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-      if (lines.length === 0) return;
-
-      const headers = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
-      const idx = (name: string) => headers.findIndex((h) => h === name.toLowerCase());
-
-      const out: Book[] = [];
-      for (let i = 1; i < lines.length; i++) {
-        const cols = parseCsvLine(lines[i]);
-        const get = (name: string) => {
-          const j = idx(name);
-          return j >= 0 ? cols[j] : "";
-        };
-        out.push({
-          id: newId(),
-          title: get("title") || `Untitled ${i}`,
-          genre: get("genre") || "",
-          expectedPubDate: get("expectedpubdate") || get("expected_pub_date") || "",
-          status: sanitizeStatus(get("status")),
-          notes: get("notes") || "",
-          order: Number(get("order")) || i,
-        });
+  function importCSV(evt: React.ChangeEvent<HTMLInputElement>) {
+    const file = evt.target.files?.[0]; if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        const items = fromCSV(String(reader.result))
+        setState(s => ({ ...s, items }))
+        toast.success("Imported CSV")
+      } catch {
+        toast.error("Invalid CSV")
       }
-
-      setState((prev) => ({
-        books: mode === "append" ? [...prev.books, ...out] : out,
-      }));
-    };
-    input.click();
-  }
-
-  function downloadSampleCSV() {
-    const headers = "title,genre,expectedPubDate,status,notes,order\n";
-    const sample  = "Salt & Keys: Twelve Words,Noir Thriller,2025-11-01,Drafting,,1\n";
-    const blob = new Blob([headers + sample], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${storageKey}-books.sample.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
-
-  /* -------------------------------- Colors ------------------------------- */
-
-  function rowColor(s?: BookStatus) {
-    // subtle tint + readable text
-    switch (s) {
-      case "Idea":
-        return "border-sky-700 bg-sky-950/40 text-slate-200";
-      case "Planning":
-        return "border-indigo-700 bg-indigo-950/40 text-slate-200";
-      case "Drafting":
-        return "border-emerald-700 bg-emerald-950/40 text-slate-200";
-      case "Editing":
-        return "border-amber-700 bg-amber-950/40 text-slate-200";
-      case "Marketing":
-        return "border-fuchsia-700 bg-fuchsia-950/40 text-slate-200";
-      case "Complete":
-        return "border-slate-600 bg-slate-900/50 text-slate-200";
-      default:
-        return "border-slate-700 bg-slate-900/50 text-slate-200";
     }
+    reader.readAsText(file)
+    evt.target.value = ""
   }
-
-  /* -------------------------------- Icons -------------------------------- */
-
-  const IconEdit = () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" className="fill-current">
-      <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm14.71-9.04a1.003 1.003 0 0 0 0-1.42l-1.5-1.5a1.003 1.003 0 0 0-1.42 0l-1.34 1.34 3.75 3.75 1.51-1.17z"/>
-    </svg>
-  );
-  const IconTrash = () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" className="fill-current">
-      <path d="M9 3h6a1 1 0 0 1 1 1v1h4v2H4V5h4V4a1 1 0 0 1 1-1zm9 6v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9h12z"/>
-    </svg>
-  );
-
-  /* ------------------------------ Editor UI ------------------------------ */
-
-  function Editor() {
-    const d = editing!;
-    const set = (patch: Partial<Draft>) => setEditing((prev) => prev ? { ...prev, ...patch } : prev);
-
-    return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      >
-        {/* backdrop */}
-        <div className="absolute inset-0 bg-black/50" onClick={() => setEditing(null)} />
-        {/* card */}
-        <form
-          onSubmit={(e) => { e.preventDefault(); saveDraft(d); }}
-          className="relative z-10 w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900/90 p-4 shadow-xl backdrop-blur"
-        >
-          <div className="mb-3 text-sm font-semibold text-slate-100">
-            {d.id ? "Edit Book" : "Add Book"}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="text-xs text-slate-300">
-              Title
-              <input
-                autoFocus
-                value={d.title}
-                onChange={(e) => set({ title: e.target.value })}
-                className={inputSmall}
-                placeholder="Book title"
-                required
-              />
-            </label>
-            <label className="text-xs text-slate-300">
-              Genre
-              <input
-                value={d.genre}
-                onChange={(e) => set({ genre: e.target.value })}
-                className={inputSmall}
-                placeholder="e.g. Noir Thriller"
-              />
-            </label>
-            <label className="text-xs text-slate-300">
-              Expected Date
-              <input
-                value={d.expectedPubDate}
-                onChange={(e) => set({ expectedPubDate: e.target.value })}
-                className={inputSmall}
-                placeholder="YYYY-MM-DD or free text"
-              />
-            </label>
-            <label className="text-xs text-slate-300">
-              Status
-              <select
-                value={d.status}
-                onChange={(e) => set({ status: e.target.value as BookStatus })}
-                className={inputSmall}
-              >
-                <option value="Idea">Idea</option>
-                <option value="Planning">Planning</option>
-                <option value="Drafting">Drafting</option>
-                <option value="Editing">Editing</option>
-                <option value="Marketing">Marketing</option>
-                <option value="Complete">Complete</option>
-              </select>
-            </label>
-            <label className="col-span-full text-xs text-slate-300">
-              Notes
-              <textarea
-                value={d.notes}
-                onChange={(e) => set({ notes: e.target.value })}
-                className={`${inputSmall} h-24 resize-y`}
-                placeholder="Optional notes"
-              />
-            </label>
-          </div>
-
-          <div className="mt-4 flex justify-end gap-2">
-            <button type="button" onClick={() => setEditing(null)} className={btn}>
-              Cancel
-            </button>
-            <button type="submit" className={btn}>
-              Save
-            </button>
-          </div>
-        </form>
-      </div>
-    );
-  }
-
-  /* ---------------------------------- UI --------------------------------- */
 
   return (
-    <div className="space-y-3">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search…"
-          className={input}
-        />
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value as any)}
-          className={input}
-        >
-          <option value="order">Sort: Manual (Order)</option>
-          <option value="status">Sort: Status</option>
-          <option value="date">Sort: Expected Date</option>
-        </select>
+    <Card className="overflow-hidden">
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle>{listTitle}</CardTitle>
+        <TooltipProvider>
+        <div className="flex items-center gap-2">
+          <Input
+            ref={searchRef}
+            value={state.search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search… (/)"
+            className="w-56"
+          />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="outline" onClick={toggleDensity} title="Toggle density (v)">
+                {state.density === "compact" ? "Compact" : "Detailed"}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Toggle density (v)</TooltipContent>
+          </Tooltip>
 
-        <div className="ml-auto flex flex-wrap gap-2">
-          <button onClick={() => setView(view === "compact" ? "detailed" : "compact")} className={btn}>
-            View: {view === "compact" ? "Compact" : "Detailed"}
-          </button>
-          <button onClick={addBook} className={btn}>+ Add</button>
-          <button onClick={exportJSON} className={btn}>Export JSON</button>
-          <button onClick={exportCSV} className={btn}>Export CSV</button>
-          <button onClick={importJSON} className={btn}>Import JSON</button>
-          <button onClick={() => importCSV("append")} className={btn}>Import CSV (Append)</button>
-          <button onClick={() => importCSV("replace")} className={btn}>Import CSV (Replace)</button>
-          <button onClick={downloadSampleCSV} className={btn}>Sample CSV</button>
+          <Button onClick={() => openEditor()} className="ml-1" title="New (n)">New</Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="secondary">Import/Export</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <label className="cursor-pointer">
+                <input type="file" accept="application/json" className="hidden" onChange={importJSON}/>
+                <span className="block px-2 py-1.5">Import JSON…</span>
+              </label>
+              <label className="cursor-pointer">
+                <input type="file" accept=".csv,text/csv" className="hidden" onChange={importCSV}/>
+                <span className="block px-2 py-1.5">Import CSV…</span>
+              </label>
+              <DropdownMenuSeparator/>
+              <DropdownMenuItem onClick={exportJSON}>Export JSON</DropdownMenuItem>
+              <DropdownMenuItem onClick={exportCSV}>Export CSV</DropdownMenuItem>
+              <DropdownMenuSeparator/>
+              <DropdownMenuItem onClick={sampleCSV}>Download Sample CSV</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      </div>
+        </TooltipProvider>
+      </CardHeader>
 
-      {/* View Modes */}
-      {view === "compact" ? (
-        /* -------- Compact one-line list -------- */
-        <ol className="divide-y divide-slate-800 rounded-xl border border-slate-700 bg-slate-900/40">
-          {filtered.map((b) => (
-            <li
-              key={b.id}
-              draggable
-              onDragStart={(e) => onDragStart(e, b.id)}
-              onDragOver={onDragOver}
-              onDrop={(e) => onDrop(e, b.id)}
-              title={b.notes ? b.notes : ""} // native tooltip for notes
-              className={`flex items-center gap-3 px-3 py-2 ${rowColor(b.status)} hover:border-slate-500`}
-            >
-              {/* Title (ellipsis) */}
-              <div className="min-w-0 flex-1 overflow-hidden text-sm">
-                <span className="block truncate font-medium text-slate-100">{b.title}</span>
-              </div>
-
-              {/* Genre */}
-              <div className="hidden sm:block w-40 truncate text-xs text-slate-300">{b.genre || "—"}</div>
-
-              {/* Date */}
-              <div className="w-28 text-right text-xs text-slate-300">{b.expectedPubDate || "—"}</div>
-
-              {/* Actions */}
-              <div className="flex items-center gap-2 pl-1">
-                <button
-                  onClick={() => startEdit(b)}
-                  aria-label={`Edit ${b.title}`}
-                  className="rounded-md border border-slate-600 p-1 text-slate-200 hover:border-slate-400"
-                  title="Edit"
+      <CardContent className={cn(state.density === "compact" ? "p-4" : "p-6")}>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-6"></TableHead>
+                <TableHead className="cursor-pointer" onClick={() => sortBy("title")}>Title</TableHead>
+                <TableHead className="cursor-pointer" onClick={() => sortBy("genre")}>Genre</TableHead>
+                <TableHead className="cursor-pointer" onClick={() => sortBy("date")}>Date</TableHead>
+                <TableHead className="cursor-pointer" onClick={() => sortBy("status")}>Status</TableHead>
+                <TableHead>Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filtered.map((b, i) => (
+                <TableRow key={b.id}
+                  draggable
+                  onDragStart={() => onDragStart(i)}
+                  onDragOver={onDragOver}
+                  onDrop={() => onDrop(i)}
+                  className="select-none"
                 >
-                  <IconEdit />
-                </button>
-                <button
-                  onClick={() => removeBook(b.id)}
-                  aria-label={`Delete ${b.title}`}
-                  className="rounded-md border border-rose-700 p-1 text-rose-200 hover:border-rose-500"
-                  title="Delete"
-                >
-                  <IconTrash />
-                </button>
-              </div>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        /* -------- Detailed card list -------- */
-        <ol className="space-y-2">
-          {filtered.map((b) => (
-            <li
-              key={b.id}
-              draggable
-              onDragStart={(e) => onDragStart(e, b.id)}
-              onDragOver={onDragOver}
-              onDrop={(e) => onDrop(e, b.id)}
-              className={`rounded-xl border p-3 shadow-sm ${rowColor(b.status)} hover:border-slate-500`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="text-sm font-semibold text-slate-100">{b.title}</div>
-                  <div className="text-xs text-slate-300">{b.genre || "—"}</div>
-                </div>
-                <div className="text-right text-xs text-slate-300">
-                  <div>{b.expectedPubDate || "—"}</div>
-                  <div>{b.status}</div>
-                </div>
-              </div>
+                  <TableCell className="text-muted-foreground cursor-grab">⋮⋮</TableCell>
+                  <TableCell>
+                    <div className="font-medium">{b.title}</div>
+                    {state.density === "detailed" && b.note ? (
+                      <div className="text-sm text-muted-foreground line-clamp-2">{b.note}</div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>{b.genre ?? "—"}</TableCell>
+                  <TableCell>{b.date ?? "—"}</TableCell>
+                  <TableCell>
+                    <Select value={b.status} onValueChange={(v: Status) => update(b.id, { status: v })}>
+                      <SelectTrigger className="w-[140px]">
+                        <SelectValue placeholder="Status"/>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </TableCell>
+                  <TableCell className="space-x-2">
+                    <Button size="sm" variant="outline" onClick={() => openEditor(b)}>Edit</Button>
+                    <Button size="sm" variant="destructive" onClick={() => remove(b.id)}>Delete</Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {!filtered.length && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center text-muted-foreground py-10">
+                    No items. Click <span className="font-medium">New</span> or import CSV/JSON.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </CardContent>
 
-              {b.notes ? <p className="mt-2 text-xs text-slate-300">{b.notes}</p> : null}
-
-              <div className="mt-2 flex gap-2 text-xs">
-                <button onClick={() => startEdit(b)} className="rounded-md border border-slate-600 px-2 py-0.5 text-slate-200 hover:border-slate-400">
-                  Edit
-                </button>
-                <button onClick={() => removeBook(b.id)} className="rounded-md border border-rose-700 px-2 py-0.5 text-rose-200 hover:border-rose-500">
-                  Delete
-                </button>
+      <Dialog open={!!editing} onOpenChange={o => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing && state.items.some(x => x.id === editing.id) ? "Edit Book" : "New Book"}</DialogTitle>
+          </DialogHeader>
+          {editing && (
+            <div className="grid gap-3">
+              <Input value={editing.title} onChange={e => setEditing({ ...editing, title: e.target.value })} placeholder="Title"/>
+              <div className="grid grid-cols-2 gap-3">
+                <Input value={editing.genre ?? ""} onChange={e => setEditing({ ...editing, genre: e.target.value })} placeholder="Genre"/>
+                <Input value={editing.date ?? ""} onChange={e => setEditing({ ...editing, date: e.target.value })} placeholder="Date (YYYY-MM or free text)"/>
               </div>
-            </li>
-          ))}
-        </ol>
-      )}
-
-      {/* Modal */}
-      {editing && <Editor />}
-    </div>
-  );
+              <Select value={editing.status} onValueChange={(v: Status) => setEditing({ ...editing, status: v })}>
+                <SelectTrigger><SelectValue placeholder="Status"/></SelectTrigger>
+                <SelectContent>
+                  {STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Input value={editing.note ?? ""} onChange={e => setEditing({ ...editing, note: e.target.value })} placeholder="Note"/>
+            </div>
+          )}
+          <DialogFooter className="mt-4">
+            <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
+            <Button onClick={saveEditing} disabled={!editing?.title?.trim()}>Save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  )
 }
